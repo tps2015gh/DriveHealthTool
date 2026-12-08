@@ -77,7 +77,8 @@ function Get-DriveList {
     foreach ($d in $all) {
         if ($d.Name -match '^\d+\s+([A-Z]):$') {
             $letter = $Matches[1]
-            if ($letter -notin $drives.letter) {
+            $existing = @($drives | ForEach-Object { $_.letter })
+            if ($letter -notin $existing) {
                 $drives += [pscustomobject]@{ letter=$letter; drive="${letter}:" }
             }
         }
