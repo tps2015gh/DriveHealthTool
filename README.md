@@ -142,7 +142,7 @@ git push -u origin main
 ```
 
 A ready-to-upload `DriveHealthTool.zip` is also produced alongside this folder.
-No remote or credential is configured yet.
+No remote or credential is configured yet. A resumable checklist is in [TODO.md](TODO.md).
 
 ## License
 
