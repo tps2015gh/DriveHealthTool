@@ -92,6 +92,19 @@ function Get-DriveList {
 $sampler = @'
 param($DataPath, $InstanceName, $Drive, $Keep, $ScopeText)
 $history = @()
+function Write-Snapshot {
+    param([string]$Path, [string]$Text)
+    $tmp = "$Path.tmp"
+    for ($attempt = 0; $attempt -lt 6; $attempt++) {
+        try {
+            [System.IO.File]::WriteAllText($tmp, $Text)
+            [System.IO.File]::Move($tmp, $Path, $true)
+            return
+        } catch [System.IO.IOException] {
+            Start-Sleep -Milliseconds 80
+        }
+    }
+}
 while ($true) {
     try {
         $disk = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop |
@@ -124,13 +137,9 @@ while ($true) {
             active      = ($totalMB -gt 0.5)
             history     = $history
         }
-        $tmp = "$DataPath.tmp"
-        [System.IO.File]::WriteAllText($tmp, ($payload | ConvertTo-Json -Depth 6 -Compress))
-        [System.IO.File]::Move($tmp, $DataPath, $true)
+        Write-Snapshot -Path $DataPath -Text ($payload | ConvertTo-Json -Depth 6 -Compress)
     } catch {
-        $tmp = "$DataPath.tmp"
-        [System.IO.File]::WriteAllText($tmp, ('{"error":"' + ($_.Exception.Message -replace '"', "'") + '"}'))
-        [System.IO.File]::Move($tmp, $DataPath, $true)
+        Write-Snapshot -Path $DataPath -Text ('{"error":"' + ($_.Exception.Message -replace '"', "'") + '"}')
     }
     Start-Sleep -Milliseconds 950
 }
@@ -341,6 +350,19 @@ tick();
 
 $page = $html.Replace('{{DRIVE}}', $DriveLetter).Replace('{{SCOPE}}', [System.Net.WebUtility]::HtmlEncode($target.Scope))
 
+function Read-Snapshot {
+    param([string]$Path)
+    try {
+        $share = [System.IO.FileShare]([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try {
+            $reader = [System.IO.StreamReader]::new($stream)
+            try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+    } catch { return $null }
+}
+$script:lastGoodJson = $null
+
 try {
     Write-Host "Disk activity monitor: http://localhost:${Port}/" -ForegroundColor Cyan
     Write-Host "Monitoring: $($target.Scope)" -ForegroundColor DarkGray
@@ -351,8 +373,10 @@ try {
         $path = $context.Request.Url.AbsolutePath
         try {
             if ($path -eq '/api/stats') {
-                if (Test-Path -LiteralPath $dataPath) {
-                    $json = [System.IO.File]::ReadAllText($dataPath)
+                $json = Read-Snapshot -Path $dataPath
+                if (-not $json) { $json = $script:lastGoodJson }
+                if ($json) {
+                    $script:lastGoodJson = $json
                     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
                 } else {
                     $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"time":"--:--:--","history":[],"readMB":0,"writeMB":0,"busy":0,"queue":0,"transfers":0,"cpu":0,"active":false}')
@@ -372,6 +396,7 @@ try {
                 } else {
                     $newTarget = Resolve-DiskInstance -Letter $letter
                     Start-Sampler -Letter $letter -Instance $newTarget.Instance -Scope $newTarget.Scope
+                    $script:lastGoodJson = $null
                     $bytes = [System.Text.Encoding]::UTF8.GetBytes(([ordered]@{
                         drive = "${letter}:"; scope = $newTarget.Scope; found = $newTarget.Found
                     } | ConvertTo-Json -Compress))
@@ -391,6 +416,14 @@ try {
             }
             $context.Response.ContentLength64 = $bytes.Length
             $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        } catch {
+            try {
+                $context.Response.StatusCode = 500
+                $errBytes = [System.Text.Encoding]::UTF8.GetBytes('{"error":"server error"}')
+                $context.Response.ContentType = 'application/json; charset=utf-8'
+                $context.Response.ContentLength64 = $errBytes.Length
+                $context.Response.OutputStream.Write($errBytes, 0, $errBytes.Length)
+            } catch {}
         } finally {
             $context.Response.Close()
         }
