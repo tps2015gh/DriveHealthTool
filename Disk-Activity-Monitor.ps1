@@ -1,0 +1,322 @@
+<#
+.SYNOPSIS
+    Small real-time disk activity dashboard.
+
+.DESCRIPTION
+    Samples PhysicalDisk performance counters once per second (read/write
+    throughput, busy %, queue, transfers, CPU) and serves a live web page at
+    http://localhost:<port>/. Useful for watching I/O while chkdsk or another
+    repair is running. The monitor is read-only and does not touch the drive.
+
+.PARAMETER DriveLetter
+    Drive to monitor. Default: D
+
+.PARAMETER Port
+    Local HTTP port. Default: 8765 (tries the next ports if busy).
+
+.PARAMETER HistorySize
+    Number of seconds kept in the chart. Default: 60
+
+.EXAMPLE
+    .\Disk-Activity-Monitor.ps1 -DriveLetter D
+
+.EXAMPLE
+    .\Disk-Activity-Monitor.ps1 -DriveLetter D -Port 8765
+#>
+[CmdletBinding()]
+param(
+    [string]$DriveLetter = 'D',
+    [int]$Port = 8765,
+    [int]$HistorySize = 60
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$DriveLetter = ($DriveLetter -replace '[^A-Za-z]', '').ToUpperInvariant()
+if ($DriveLetter.Length -ne 1) { throw 'DriveLetter must be a single letter, e.g. -DriveLetter D.' }
+
+# ---------------------------------------------------------------------------
+# 1. Find the PhysicalDisk instance that belongs to this drive
+# ---------------------------------------------------------------------------
+# WMI performance classes are used instead of Get-Counter/PDH because PDH can
+# fail in non-interactive/background sessions (error c0000bb8).
+$allDisks = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop
+$diskInstance = $allDisks | Where-Object { $_.Name -match "(^|\s)${DriveLetter}:$" } | Select-Object -First 1
+if ($diskInstance) {
+    $instanceName = $diskInstance.Name
+    $scope = "Win32_PerfFormattedData_PerfDisk_PhysicalDisk / $instanceName"
+} else {
+    $instanceName = '_Total'
+    $scope = 'Win32_PerfFormattedData_PerfDisk_PhysicalDisk / _Total'
+}
+
+$dataPath = Join-Path $env:TEMP "disk-activity-${DriveLetter}-${Port}.json"
+$history  = @()
+
+# ---------------------------------------------------------------------------
+# 2. Sampler runs in a separate runspace so the web server stays responsive
+# ---------------------------------------------------------------------------
+$sampler = @'
+param($DataPath, $InstanceName, $Drive, $Keep, $ScopeText)
+$history = @()
+while ($true) {
+    try {
+        $disk = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop |
+                Where-Object { $_.Name -eq $InstanceName } | Select-Object -First 1
+        $cpuSample = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -ErrorAction Stop |
+                Where-Object { $_.Name -eq '_Total' } | Select-Object -First 1
+        $readMB  = [math]::Round([double]$disk.DiskReadBytesPersec  / 1MB, 2)
+        $writeMB = [math]::Round([double]$disk.DiskWriteBytesPersec / 1MB, 2)
+        $totalMB = [math]::Round([double]$disk.DiskBytesPersec      / 1MB, 2)
+        $busy    = [math]::Round([math]::Min([double]$disk.PercentDiskTime, 100), 1)
+        $queue   = [math]::Round([double]$disk.CurrentDiskQueueLength, 2)
+        $xfer    = [math]::Round([double]$disk.DiskTransfersPersec, 1)
+        $cpu     = [math]::Round([math]::Min([double]$cpuSample.PercentProcessorTime, 100), 1)
+        $stamp   = Get-Date -Format 'HH:mm:ss'
+
+        $history += [pscustomobject]@{ t = $stamp; r = $readMB; w = $writeMB }
+        if ($history.Count -gt $Keep) { $history = @($history | Select-Object -Last $Keep) }
+
+        $payload = [ordered]@{
+            drive       = "${Drive}:"
+            scope       = $ScopeText
+            time        = $stamp
+            readMB      = $readMB
+            writeMB     = $writeMB
+            totalMB     = $totalMB
+            busy        = $busy
+            queue       = $queue
+            transfers   = $xfer
+            cpu         = $cpu
+            active      = ($totalMB -gt 0.5)
+            history     = $history
+        }
+        $tmp = "$DataPath.tmp"
+        [System.IO.File]::WriteAllText($tmp, ($payload | ConvertTo-Json -Depth 6 -Compress))
+        [System.IO.File]::Move($tmp, $DataPath, $true)
+    } catch {
+        $tmp = "$DataPath.tmp"
+        [System.IO.File]::WriteAllText($tmp, ('{"error":"' + ($_.Exception.Message -replace '"', "'") + '"}'))
+        [System.IO.File]::Move($tmp, $DataPath, $true)
+    }
+    Start-Sleep -Milliseconds 950
+}
+'@
+
+$ps = [powershell]::Create()
+$null = $ps.AddScript($sampler).AddArgument($dataPath).AddArgument($instanceName).AddArgument($DriveLetter).AddArgument($HistorySize).AddArgument($scope)
+$async = $ps.BeginInvoke()
+
+# ---------------------------------------------------------------------------
+# 3. Tiny local web server
+# ---------------------------------------------------------------------------
+$listener = $null
+for ($p = $Port; $p -lt $Port + 12; $p++) {
+    $candidate = [System.Net.HttpListener]::new()
+    $candidate.Prefixes.Add("http://localhost:${p}/")
+    try {
+        $candidate.Start()
+        $listener = $candidate
+        $Port = $p
+        break
+    } catch {
+        $candidate.Close()
+    }
+}
+if (-not $listener) { $ps.Stop(); throw "Could not bind a local HTTP port starting at $Port." }
+
+$html = @'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disk Activity - {{DRIVE}}:</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:22px; background:#0f172a; color:#e2e8f0;
+         font:14px/1.5 "Segoe UI", Tahoma, Arial, sans-serif; }
+  .wrap { max-width:1000px; margin:0 auto; }
+  h1 { margin:0; font-size:22px; }
+  .sub { color:#94a3b8; margin-bottom:16px; font-size:13px; }
+  .bar { height:8px; border-radius:6px; background:#1e293b; overflow:hidden; margin-top:8px; }
+  .fill { height:100%; width:0%; background:linear-gradient(90deg,#22d3ee,#3b82f6); transition:width .4s; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:16px 0; }
+  .tile { background:#1e293b; border:1px solid #334155; border-radius:10px; padding:14px 16px; }
+  .label { color:#94a3b8; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .value { font-size:26px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .unit { font-size:13px; color:#94a3b8; font-weight:400; }
+  .read { color:#22d3ee; } .write { color:#f59e0b; } .busy { color:#a3e635; }
+  canvas { width:100%; height:220px; background:#1e293b; border:1px solid #334155; border-radius:10px; }
+  .legend { display:flex; gap:18px; margin:10px 0 4px; font-size:13px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  #status { font-weight:700; }
+  .idle { color:#64748b; } .active { color:#22d3ee; }
+  .desc { color:#94a3b8; font-size:11px; margin-top:6px; line-height:1.4; }
+  #langBtn { float:right; font:600 12px "Segoe UI",sans-serif; color:#e2e8f0;
+             background:#334155; border:1px solid #475569; border-radius:6px;
+             padding:4px 10px; cursor:pointer; }
+  #langBtn:hover { background:#475569; }
+  footer { color:#64748b; font-size:12px; margin-top:14px; }
+  code { background:#0b1220; padding:2px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><span data-i18n="title">Disk Activity</span> &mdash; <span data-i18n="driveWord">Drive</span> {{DRIVE}}:
+    <button id="langBtn" type="button" onclick="toggleLang()" title="Switch language / เปลี่ยนภาษา">TH</button></h1>
+  <div class="sub"><span data-i18n="subtitle">Live performance counters, updated every second</span> &middot; <span id="status" class="idle" data-i18n="waiting">waiting for data...</span></div>
+  <div class="bar"><div class="fill" id="busybar"></div></div>
+
+  <div class="grid">
+    <div class="tile"><div class="label" data-i18n="read">Read</div><div class="value read"><span id="read">0.0</span> <span class="unit">MB/s</span></div><div class="desc" data-i18n="readDesc">Bytes read from the disk each second. High during a check.</div></div>
+    <div class="tile"><div class="label" data-i18n="write">Write</div><div class="value write"><span id="write">0.0</span> <span class="unit">MB/s</span></div><div class="desc" data-i18n="writeDesc">Bytes written to the disk each second. Repairs write log/repair data.</div></div>
+    <div class="tile"><div class="label" data-i18n="busy">Disk busy</div><div class="value busy"><span id="busy">0.0</span><span class="unit"> %</span></div><div class="desc" data-i18n="busyDesc">How much of the last second the disk was working. 100% = fully busy.</div></div>
+    <div class="tile"><div class="label" data-i18n="queue">Queue</div><div class="value"><span id="queue">0.0</span></div><div class="desc" data-i18n="queueDesc">Requests waiting for the disk. Above 0 means a backlog.</div></div>
+    <div class="tile"><div class="label" data-i18n="xfer">Transfers</div><div class="value"><span id="xfer">0.0</span> <span class="unit">/s</span></div><div class="desc" data-i18n="xferDesc">Number of read/write operations per second.</div></div>
+    <div class="tile"><div class="label" data-i18n="cpu">CPU</div><div class="value"><span id="cpu">0.0</span><span class="unit"> %</span></div><div class="desc" data-i18n="cpuDesc">Total processor usage. CHKDSK also uses CPU, not only disk.</div></div>
+  </div>
+
+  <div class="legend">
+    <span><i class="dot" style="background:#22d3ee"></i><span data-i18n="legendRead">Read MB/s (last 60s)</span></span>
+    <span><i class="dot" style="background:#f59e0b"></i><span data-i18n="legendWrite">Write MB/s (last 60s)</span></span>
+    <span style="margin-left:auto;color:#94a3b8" id="clock">--:--:--</span>
+  </div>
+  <canvas id="chart" width="1000" height="220"></canvas>
+
+  <footer><span data-i18n="footer">Read-only monitor. Run your repair in another terminal and watch this page. Source:</span> <code>{{SCOPE}}</code></footer>
+</div>
+<script>
+const I18N = {
+  en: {
+    title:'Disk Activity', driveWord:'Drive',
+    subtitle:'Live performance counters, updated every second', waiting:'waiting for data...',
+    read:'Read', readDesc:'Bytes read from the disk each second. High during a check.',
+    write:'Write', writeDesc:'Bytes written to the disk each second. Repairs write repair/log data.',
+    busy:'Disk busy', busyDesc:'How much of the last second the disk was working. 100% = fully busy.',
+    queue:'Queue', queueDesc:'Requests waiting for the disk. Above 0 means a backlog.',
+    xfer:'Transfers', xferDesc:'Number of read/write operations per second.',
+    cpu:'CPU', cpuDesc:'Total processor usage. CHKDSK uses CPU as well as disk.',
+    legendRead:'Read MB/s (last 60s)', legendWrite:'Write MB/s (last 60s)',
+    footer:'Read-only monitor. Run your repair in another terminal and watch this page. Source:',
+    active:'ACTIVE - disk I/O in progress', idle:'idle', lost:'connection lost', langBtn:'TH'
+  },
+  th: {
+    title:'กิจกรรมดิสก์', driveWord:'ไดรฟ์',
+    subtitle:'ตัวนับประสิทธิภาพแบบสด อัปเดตทุกวินาที', waiting:'กำลังรอข้อมูล...',
+    read:'อ่าน', readDesc:'ไบต์ที่อ่านจากดิสก์ต่อวินาที จะสูงมากขณะตรวจเช็ก',
+    write:'เขียน', writeDesc:'ไบต์ที่เขียนลงดิสก์ต่อวินาที ขณะซ่อมจะมีการเขียนข้อมูล/ล็อก',
+    busy:'ดิสก์ทำงาน', busyDesc:'เปอร์เซ็นต์เวลาที่ดิสก์ทำงานใน 1 วินาทีล่าสุด 100% = ทำงานเต็มที่',
+    queue:'คิว', queueDesc:'จำนวนคำขอที่รอดิสก์ มากกว่า 0 แสดงว่ามีคิวค้าง',
+    xfer:'ความถี่', xferDesc:'จำนวนการอ่าน/เขียนต่อวินาที',
+    cpu:'ซีพียู', cpuDesc:'การใช้งานโปรเซสเซอร์รวม CHKDSK ใช้ทั้งดิสก์และซีพียู',
+    legendRead:'อ่าน MB/s (60 วินาทีล่าสุด)', legendWrite:'เขียน MB/s (60 วินาทีล่าสุด)',
+    footer:'มอนิเตอร์แบบอ่านอย่างเดียว รันคำสั่งซ่อมในเทอร์มินัลอีกอันแล้วดูหน้านี้ แหล่งข้อมูล:',
+    active:'ทำงานอยู่ - กำลังมี I/O ที่ดิสก์', idle:'ว่าง', lost:'ขาดการเชื่อมต่อ', langBtn:'EN'
+  }
+};
+let lang = localStorage.getItem('diskMonLang') || 'en';
+function t(k){ return (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k; }
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(function(el){ el.textContent = t(el.dataset.i18n); });
+  document.getElementById('langBtn').textContent = t('langBtn');
+  document.documentElement.lang = lang;
+}
+function toggleLang(){ lang = (lang === 'en' ? 'th' : 'en'); localStorage.setItem('diskMonLang', lang); applyLang(); }
+applyLang();
+
+const cv = document.getElementById('chart');
+const ctx = cv.getContext('2d');
+function draw(hist) {
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  if (!hist || !hist.length) return;
+  const max = Math.max(1, ...hist.map(x => Math.max(x.r, x.w))) * 1.15;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  for (let i=1;i<4;i++) { const y=H*i/4; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  const step = W / Math.max(1, hist.length - 1);
+  function line(key, color) {
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2;
+    hist.forEach((p,i) => { const x=i*step, y=H-(p[key]/max)*H; i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.stroke();
+  }
+  line('r', '#22d3ee'); line('w', '#f59e0b');
+}
+async function tick() {
+  try {
+    const res = await fetch('/api/stats', {cache:'no-store'});
+    const d = await res.json();
+    if (d.error) { document.getElementById('status').textContent = d.error; }
+    else {
+      document.getElementById('read').textContent  = d.readMB.toFixed(1);
+      document.getElementById('write').textContent = d.writeMB.toFixed(1);
+      document.getElementById('busy').textContent  = d.busy.toFixed(1);
+      document.getElementById('queue').textContent = d.queue.toFixed(2);
+      document.getElementById('xfer').textContent  = d.transfers.toFixed(1);
+      document.getElementById('cpu').textContent   = d.cpu.toFixed(1);
+      document.getElementById('clock').textContent = d.time;
+      document.getElementById('busybar').style.width = Math.min(100, d.busy) + '%';
+      const s = document.getElementById('status');
+      s.textContent = d.active ? t('active') : t('idle');
+      s.className = d.active ? 'active' : 'idle';
+      draw(d.history);
+    }
+  } catch (e) {
+    document.getElementById('status').textContent = t('lost');
+  }
+  setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
+'@
+
+$page = $html.Replace('{{DRIVE}}', $DriveLetter).Replace('{{SCOPE}}', [System.Net.WebUtility]::HtmlEncode($scope))
+
+try {
+    Write-Host "Disk activity monitor: http://localhost:${Port}/" -ForegroundColor Cyan
+    Write-Host "Monitoring: $scope" -ForegroundColor DarkGray
+    Write-Host 'Press Ctrl+C to stop.' -ForegroundColor DarkGray
+
+    while ($listener.IsListening) {
+        $context = $listener.GetContext()
+        $path = $context.Request.Url.AbsolutePath
+        try {
+            if ($path -eq '/api/stats') {
+                if (Test-Path -LiteralPath $dataPath) {
+                    $json = [System.IO.File]::ReadAllText($dataPath)
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+                } else {
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"time":"--:--:--","history":[],"readMB":0,"writeMB":0,"busy":0,"queue":0,"transfers":0,"cpu":0,"active":false}')
+                }
+                $context.Response.ContentType = 'application/json; charset=utf-8'
+            } elseif ($path -eq '/stop') {
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"stopped":true}')
+                $context.Response.ContentType = 'application/json; charset=utf-8'
+            } elseif ($path -in @('/', '/index.html')) {
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($page)
+                $context.Response.ContentType = 'text/html; charset=utf-8'
+            } else {
+                $context.Response.StatusCode = 404
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes('Not found')
+                $context.Response.ContentType = 'text/plain; charset=utf-8'
+            }
+            $context.Response.ContentLength64 = $bytes.Length
+            $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $context.Response.Close()
+        }
+        if ($path -eq '/stop') { break }
+    }
+} finally {
+    $listener.Stop()
+    $listener.Close()
+    try { $ps.Stop() } catch {}
+    try { $null = $ps.EndInvoke($async) } catch {}
+    $ps.Dispose()
+    Remove-Item -LiteralPath $dataPath -Force -ErrorAction SilentlyContinue
+    Write-Host 'Monitor stopped.' -ForegroundColor Yellow
+}

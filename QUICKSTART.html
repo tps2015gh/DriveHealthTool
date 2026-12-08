@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Health Tools - Quick Start</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 20px; background:#f4f6f9; color:#1f2933;
+         font:15px/1.6 "Segoe UI", Tahoma, Arial, sans-serif; }
+  .wrap { max-width:920px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  h2 { margin:0 0 12px; font-size:18px; }
+  .sub { color:#616e7c; margin-bottom:24px; }
+  .card { background:#fff; border:1px solid #dfe3e8; border-radius:10px;
+          padding:18px 22px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .step { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center;
+          background:#2563eb; color:#fff; border-radius:50%; font-weight:700; margin-right:8px; }
+  pre { background:#111827; color:#e5e7eb; padding:14px 16px; border-radius:8px; overflow:auto;
+        font:13px/1.5 Consolas, "Courier New", monospace; margin:10px 0 0; }
+  code { background:#eef1f5; padding:2px 5px; border-radius:4px; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #e8ebef; }
+  th { color:#52606d; width:90px; }
+  .warn { background:#fff4d6; border-left:4px solid #eab308; padding:12px 16px;
+          border-radius:0 6px 6px 0; margin:14px 0; }
+  .ok { background:#e3f6e9; border-left:4px solid #22c55e; padding:12px 16px; border-radius:0 6px 6px 0; }
+  a { color:#2563eb; }
+  footer { margin-top:24px; color:#7b8794; font-size:12px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Drive Health Tools - Quick Start</h1>
+  <div class="sub">Windows file-system check, repair, and dirty-volume cleanup &middot; run from PowerShell in this folder</div>
+
+  <div class="warn">
+    <strong>Before repairing:</strong> back up important files. Repairs can move or change data.
+    The check tool is read-only; repair tools ask for confirmation and administrator rights.
+  </div>
+
+  <div class="card">
+    <h2><span class="step">1</span>Check the drive (read-only)</h2>
+    <pre>.\Check-Drive.ps1 -DriveLetter D</pre>
+    <p>Opens/writes <code>out\drive-D-report.html</code> (report) and <code>out\drive-D-result.json</code> (result used by the other tools).
+       <a href="examples/sample-report.html">View the sanitized sample report</a> (placeholders only, no real drive data).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">2</span>Choose and fix a file-system problem</h2>
+    <pre>.\Fix-Drive.ps1</pre>
+    <p>Shows the problems found and offers:</p>
+    <table>
+      <tr><th>1</th><td>Quick fix - <code>chkdsk /f</code> (logical file-system errors)</td></tr>
+      <tr><th>2</th><td>Full fix + sectors - <code>chkdsk /r</code> (also scans for bad sectors; slower)</td></tr>
+      <tr><th>3</th><td>Re-run the read-only check and refresh the HTML report</td></tr>
+      <tr><th>4</th><td>Exit without changing anything</td></tr>
+    </table>
+    <p>You can also target a result file: <code>.\Fix-Drive.ps1 -ResultPath .\out\drive-D-result.json</code></p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">3</span>Clear "CHKDSK clean, Storage still says Warning / Full Repair Needed"</h2>
+    <pre>.\Clear-StorageWarning.ps1 -DriveLetter D -DryRun   # preview, no changes
+.\Clear-StorageWarning.ps1 -DriveLetter D           # real repair (UAC + type YES)</pre>
+    <p>Writes <code>out\drive-D-dirty-fix-report.html</code> and a log. If the volume is in use, add <code>-ForceDismount</code>.</p>
+    <div class="ok">After repair, eject/reinsert the removable drive (or restart) and re-run step 1 if the warning remains.</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">4</span>Watch disk activity in real time</h2>
+    <pre>.\Disk-Activity-Monitor.ps1 -DriveLetter D</pre>
+    <p>Then open <a href="http://localhost:8765/">http://localhost:8765/</a> in a browser. It shows live read/write MB/s,
+       disk busy %, queue, transfers and CPU, with a 60-second chart. Run your repair in another terminal and watch the graph move.</p>
+    <p>Every indicator has a short explanation. Each tile explains what the number means. Use the <strong>TH / EN</strong> button in the page header to switch between Thai and English (your choice is remembered).</p>
+    <p>The monitor is read-only. Press Ctrl+C in its terminal to stop it (or visit <code>/stop</code>).</p>
+  </div>
+
+  <div class="card">
+    <h2>CHKDSK exit codes</h2>
+    <table>
+      <tr><th>0</th><td>No errors found</td></tr>
+      <tr><th>1</th><td>Errors found and corrected</td></tr>
+      <tr><th>2</th><td>Errors found but not all corrected; dismount or restart may be needed</td></tr>
+      <tr><th>3</th><td>Check could not complete (usually needs administrator rights)</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Publish to GitHub</h2>
+    <pre>git remote add origin https://github.com/&lt;your-username&gt;/&lt;your-repo&gt;.git
+git push -u origin main</pre>
+    <p>Or upload <code>DriveHealthTool.zip</code> directly. Run <code>.\Check-SensitiveData.ps1</code> and enable the pre-commit guard with <code>git config core.hooksPath .githooks</code> first. Sample files contain placeholders only. See <a href="README.md">README.md</a> and <a href="SECURITY.md">SECURITY.md</a>.</p>
+  </div>
+
+  <footer>Quick start v1.1 &middot; scripts: Check-Drive.ps1, Fix-Drive.ps1, Clear-StorageWarning.ps1, Disk-Activity-Monitor.ps1</footer>
+</div>
+</body>
+</html>

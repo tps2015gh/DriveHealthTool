@@ -1,0 +1,40 @@
+{
+  "SchemaVersion": "1.0.0",
+  "GeneratedAt": "YYYY-MM-DD HH:MM:SS",
+  "Drive": {
+    "DriveLetter": "X",
+    "Label": "SAMPLE-VOLUME",
+    "FileSystem": "FAT32",
+    "DriveType": "Removable",
+    "SizeBytes": 0,
+    "FreeBytes": 0,
+    "HealthStatus": "Warning",
+    "OperationalStatus": "Full Repair Needed"
+  },
+  "Check": {
+    "Command": "chkdsk X:",
+    "ExitCode": 0,
+    "FoundProblems": false,
+    "FoundNoProblems": true,
+    "AccessDeniedNotice": true,
+    "StorageReportsIssue": true,
+    "Issues": [],
+    "CleanOutput": [
+      "The type of the file system is FAT32.",
+      "Volume SAMPLE-VOLUME created DD/MM/YYYY HH:MM",
+      "Volume Serial Number is XXXX-XXXX",
+      "Windows is verifying files and folders...",
+      "File and folder verification is complete.",
+      "Windows has scanned the file system and found no problems.",
+      "No further action is required.",
+      "   00,000,000 KB total disk space.",
+      "       00,000 KB in 000 hidden files.",
+      "      000,000 KB in 00,000 folders.",
+      "   00,000,000 KB in 000,000 files.",
+      "      000,000 KB are available.",
+      "       00,000 bytes in each allocation unit.",
+      "   0,000,000 total allocation units on disk.",
+      "       00,000 allocation units available on disk."
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+# Generated reports, results and repair logs
+/out/
+
+# Secrets and credentials - never commit
+.env
+.env.*
+*.env
+secrets.*
+*.secret
+*-token*
+*token*.txt
+id_rsa*
+id_ed25519*
+*.pem
+*.pfx
+*.key
+*.snk
+credentials*.json
+gh-token*
+
+# Logs / temporary files
+*.log
+*-fix-*.txt
+*.tmp
+*.temp
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
