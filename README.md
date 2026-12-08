@@ -94,7 +94,9 @@ Because `chkdsk` repairs problems automatically as a batch, the "choose" step se
 | `-Port` | `8765` | Local HTTP port; the next ports are tried if busy. |
 | `-HistorySize` | `60` | Seconds shown in the chart. |
 
-Open `http://localhost:<port>/` in a browser. The JSON endpoint is `/api/stats`; `/stop` shuts the monitor down. Press Ctrl+C in the terminal to stop it.
+Open `http://localhost:<port>/` in a browser. Use the **drive dropdown** in the page header to switch which drive is monitored while the page stays open — the sampler restarts for the selected drive and the chart resets. The page also has a **TH / EN** language toggle and an explanation under every indicator.
+
+Endpoints: `/api/stats` (live data), `/api/drives` (available drives), `/api/target?drive=E` (switch drive), `/stop` (shut down). Press Ctrl+C in the terminal to stop it.
 
 ## Output files
 

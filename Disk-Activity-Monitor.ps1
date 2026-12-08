@@ -37,22 +37,53 @@ $DriveLetter = ($DriveLetter -replace '[^A-Za-z]', '').ToUpperInvariant()
 if ($DriveLetter.Length -ne 1) { throw 'DriveLetter must be a single letter, e.g. -DriveLetter D.' }
 
 # ---------------------------------------------------------------------------
-# 1. Find the PhysicalDisk instance that belongs to this drive
+# 1. Drive discovery and switchable sampler
 # ---------------------------------------------------------------------------
 # WMI performance classes are used instead of Get-Counter/PDH because PDH can
 # fail in non-interactive/background sessions (error c0000bb8).
-$allDisks = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop
-$diskInstance = $allDisks | Where-Object { $_.Name -match "(^|\s)${DriveLetter}:$" } | Select-Object -First 1
-if ($diskInstance) {
-    $instanceName = $diskInstance.Name
-    $scope = "Win32_PerfFormattedData_PerfDisk_PhysicalDisk / $instanceName"
-} else {
-    $instanceName = '_Total'
-    $scope = 'Win32_PerfFormattedData_PerfDisk_PhysicalDisk / _Total'
+$dataPath = Join-Path $env:TEMP "disk-activity-monitor-${Port}.json"
+$script:samplerJob = $null
+
+function Resolve-DiskInstance {
+    param([string]$Letter)
+    $inst = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop |
+            Where-Object { $_.Name -match "(^|\s)${Letter}:$" } | Select-Object -First 1
+    if ($inst) {
+        return [pscustomobject]@{ Found=$true; Instance=$inst.Name; Scope="Win32_PerfFormattedData_PerfDisk_PhysicalDisk / $($inst.Name)" }
+    }
+    return [pscustomobject]@{ Found=$false; Instance='_Total'; Scope='Win32_PerfFormattedData_PerfDisk_PhysicalDisk / _Total' }
 }
 
-$dataPath = Join-Path $env:TEMP "disk-activity-${DriveLetter}-${Port}.json"
-$history  = @()
+function Stop-Sampler {
+    if ($null -eq $script:samplerJob) { return }
+    try { $script:samplerJob.PS.Stop() } catch {}
+    try { $null = $script:samplerJob.PS.EndInvoke($script:samplerJob.Async) } catch {}
+    $script:samplerJob.PS.Dispose()
+    $script:samplerJob = $null
+}
+
+function Start-Sampler {
+    param([string]$Letter, [string]$Instance, [string]$Scope)
+    Stop-Sampler
+    Remove-Item -LiteralPath $dataPath -Force -ErrorAction SilentlyContinue
+    $ps = [powershell]::Create()
+    $null = $ps.AddScript($sampler).AddArgument($dataPath).AddArgument($Instance).AddArgument($Letter).AddArgument($HistorySize).AddArgument($Scope)
+    $script:samplerJob = @{ PS=$ps; Async=$ps.BeginInvoke(); Drive=$Letter; Scope=$Scope; Instance=$Instance }
+}
+
+function Get-DriveList {
+    $drives = @()
+    $all = @(Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop)
+    foreach ($d in $all) {
+        if ($d.Name -match '^\d+\s+([A-Z]):$') {
+            $letter = $Matches[1]
+            if ($letter -notin $drives.letter) {
+                $drives += [pscustomobject]@{ letter=$letter; drive="${letter}:" }
+            }
+        }
+    }
+    return @($drives | Sort-Object letter)
+}
 
 # ---------------------------------------------------------------------------
 # 2. Sampler runs in a separate runspace so the web server stays responsive
@@ -104,9 +135,8 @@ while ($true) {
 }
 '@
 
-$ps = [powershell]::Create()
-$null = $ps.AddScript($sampler).AddArgument($dataPath).AddArgument($instanceName).AddArgument($DriveLetter).AddArgument($HistorySize).AddArgument($scope)
-$async = $ps.BeginInvoke()
+$target = Resolve-DiskInstance -Letter $DriveLetter
+Start-Sampler -Letter $DriveLetter -Instance $target.Instance -Scope $target.Scope
 
 # ---------------------------------------------------------------------------
 # 3. Tiny local web server
@@ -124,7 +154,7 @@ for ($p = $Port; $p -lt $Port + 12; $p++) {
         $candidate.Close()
     }
 }
-if (-not $listener) { $ps.Stop(); throw "Could not bind a local HTTP port starting at $Port." }
+if (-not $listener) { Stop-Sampler; throw "Could not bind a local HTTP port starting at $Port." }
 
 $html = @'
 <!DOCTYPE html>
@@ -159,13 +189,17 @@ $html = @'
              background:#334155; border:1px solid #475569; border-radius:6px;
              padding:4px 10px; cursor:pointer; }
   #langBtn:hover { background:#475569; }
+  #driveSel { float:right; margin-right:8px; font:600 12px "Segoe UI",sans-serif;
+              color:#e2e8f0; background:#334155; border:1px solid #475569;
+              border-radius:6px; padding:4px 8px; cursor:pointer; }
   footer { color:#64748b; font-size:12px; margin-top:14px; }
   code { background:#0b1220; padding:2px 5px; border-radius:4px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1><span data-i18n="title">Disk Activity</span> &mdash; <span data-i18n="driveWord">Drive</span> {{DRIVE}}:
+  <h1><span data-i18n="title">Disk Activity</span> &mdash; <span data-i18n="driveWord">Drive</span> <span id="curDrive">{{DRIVE}}</span>:
+    <select id="driveSel" onchange="switchDrive()" title="Select drive / เลือกไดรฟ์"></select>
     <button id="langBtn" type="button" onclick="toggleLang()" title="Switch language / เปลี่ยนภาษา">TH</button></h1>
   <div class="sub"><span data-i18n="subtitle">Live performance counters, updated every second</span> &middot; <span id="status" class="idle" data-i18n="waiting">waiting for data...</span></div>
   <div class="bar"><div class="fill" id="busybar"></div></div>
@@ -186,7 +220,7 @@ $html = @'
   </div>
   <canvas id="chart" width="1000" height="220"></canvas>
 
-  <footer><span data-i18n="footer">Read-only monitor. Run your repair in another terminal and watch this page. Source:</span> <code>{{SCOPE}}</code></footer>
+  <footer><span data-i18n="footer">Read-only monitor. Run your repair in another terminal and watch this page. Source:</span> <code id="scopeText">{{SCOPE}}</code></footer>
 </div>
 <script>
 const I18N = {
@@ -201,7 +235,8 @@ const I18N = {
     cpu:'CPU', cpuDesc:'Total processor usage. CHKDSK uses CPU as well as disk.',
     legendRead:'Read MB/s (last 60s)', legendWrite:'Write MB/s (last 60s)',
     footer:'Read-only monitor. Run your repair in another terminal and watch this page. Source:',
-    active:'ACTIVE - disk I/O in progress', idle:'idle', lost:'connection lost', langBtn:'TH'
+    active:'ACTIVE - disk I/O in progress', idle:'idle', lost:'connection lost',
+    switching:'switching drive...', switchFailed:'Could not switch drive', langBtn:'TH'
   },
   th: {
     title:'กิจกรรมดิสก์', driveWord:'ไดรฟ์',
@@ -214,7 +249,8 @@ const I18N = {
     cpu:'ซีพียู', cpuDesc:'การใช้งานโปรเซสเซอร์รวม CHKDSK ใช้ทั้งดิสก์และซีพียู',
     legendRead:'อ่าน MB/s (60 วินาทีล่าสุด)', legendWrite:'เขียน MB/s (60 วินาทีล่าสุด)',
     footer:'มอนิเตอร์แบบอ่านอย่างเดียว รันคำสั่งซ่อมในเทอร์มินัลอีกอันแล้วดูหน้านี้ แหล่งข้อมูล:',
-    active:'ทำงานอยู่ - กำลังมี I/O ที่ดิสก์', idle:'ว่าง', lost:'ขาดการเชื่อมต่อ', langBtn:'EN'
+    active:'ทำงานอยู่ - กำลังมี I/O ที่ดิสก์', idle:'ว่าง', lost:'ขาดการเชื่อมต่อ',
+    switching:'กำลังเปลี่ยนไดรฟ์...', switchFailed:'เปลี่ยนไดรฟ์ไม่ได้', langBtn:'EN'
   }
 };
 let lang = localStorage.getItem('diskMonLang') || 'en';
@@ -226,6 +262,33 @@ function applyLang(){
 }
 function toggleLang(){ lang = (lang === 'en' ? 'th' : 'en'); localStorage.setItem('diskMonLang', lang); applyLang(); }
 applyLang();
+
+async function loadDrives(){
+  const sel = document.getElementById('driveSel');
+  try {
+    const list = await (await fetch('/api/drives', {cache:'no-store'})).json();
+    sel.innerHTML = '';
+    list.forEach(function(d){
+      const opt = document.createElement('option');
+      opt.value = d.letter; opt.textContent = d.drive;
+      if (d.letter === '{{DRIVE}}') opt.selected = true;
+      sel.appendChild(opt);
+    });
+  } catch (e) {}
+}
+async function switchDrive(){
+  const sel = document.getElementById('driveSel');
+  const status = document.getElementById('status');
+  status.textContent = t('switching');
+  try {
+    const res = await fetch('/api/target?drive=' + encodeURIComponent(sel.value), {cache:'no-store'});
+    const d = await res.json();
+    if (!res.ok) { status.textContent = d.error || t('switchFailed'); return; }
+    document.getElementById('curDrive').textContent = d.drive;
+    document.getElementById('scopeText').textContent = d.scope;
+  } catch (e) { status.textContent = t('switchFailed'); }
+}
+loadDrives();
 
 const cv = document.getElementById('chart');
 const ctx = cv.getContext('2d');
@@ -257,6 +320,7 @@ async function tick() {
       document.getElementById('xfer').textContent  = d.transfers.toFixed(1);
       document.getElementById('cpu').textContent   = d.cpu.toFixed(1);
       document.getElementById('clock').textContent = d.time;
+      if (d.scope) document.getElementById('scopeText').textContent = d.scope;
       document.getElementById('busybar').style.width = Math.min(100, d.busy) + '%';
       const s = document.getElementById('status');
       s.textContent = d.active ? t('active') : t('idle');
@@ -274,11 +338,11 @@ tick();
 </html>
 '@
 
-$page = $html.Replace('{{DRIVE}}', $DriveLetter).Replace('{{SCOPE}}', [System.Net.WebUtility]::HtmlEncode($scope))
+$page = $html.Replace('{{DRIVE}}', $DriveLetter).Replace('{{SCOPE}}', [System.Net.WebUtility]::HtmlEncode($target.Scope))
 
 try {
     Write-Host "Disk activity monitor: http://localhost:${Port}/" -ForegroundColor Cyan
-    Write-Host "Monitoring: $scope" -ForegroundColor DarkGray
+    Write-Host "Monitoring: $($target.Scope)" -ForegroundColor DarkGray
     Write-Host 'Press Ctrl+C to stop.' -ForegroundColor DarkGray
 
     while ($listener.IsListening) {
@@ -291,6 +355,26 @@ try {
                     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
                 } else {
                     $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"time":"--:--:--","history":[],"readMB":0,"writeMB":0,"busy":0,"queue":0,"transfers":0,"cpu":0,"active":false}')
+                }
+                $context.Response.ContentType = 'application/json; charset=utf-8'
+            } elseif ($path -eq '/api/drives') {
+                $list = @(Get-DriveList)
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes(($list | ConvertTo-Json -Compress -Depth 4))
+                $context.Response.ContentType = 'application/json; charset=utf-8'
+            } elseif ($path -eq '/api/target') {
+                $raw = [string]$context.Request.QueryString['drive']
+                $letter = ($raw -replace '[^A-Za-z]', '').ToUpperInvariant()
+                $known = @(Get-DriveList | ForEach-Object { $_.letter })
+                if ($letter.Length -ne 1 -or $letter -notin $known) {
+                    $context.Response.StatusCode = 400
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"error":"Unknown drive"}')
+                } else {
+                    $newTarget = Resolve-DiskInstance -Letter $letter
+                    Start-Sampler -Letter $letter -Instance $newTarget.Instance -Scope $newTarget.Scope
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes(([ordered]@{
+                        drive = "${letter}:"; scope = $newTarget.Scope; found = $newTarget.Found
+                    } | ConvertTo-Json -Compress))
+                    Write-Host "Switched monitoring to ${letter}: ($($newTarget.Scope))" -ForegroundColor Cyan
                 }
                 $context.Response.ContentType = 'application/json; charset=utf-8'
             } elseif ($path -eq '/stop') {
@@ -314,9 +398,7 @@ try {
 } finally {
     $listener.Stop()
     $listener.Close()
-    try { $ps.Stop() } catch {}
-    try { $null = $ps.EndInvoke($async) } catch {}
-    $ps.Dispose()
+    Stop-Sampler
     Remove-Item -LiteralPath $dataPath -Force -ErrorAction SilentlyContinue
     Write-Host 'Monitor stopped.' -ForegroundColor Yellow
 }
