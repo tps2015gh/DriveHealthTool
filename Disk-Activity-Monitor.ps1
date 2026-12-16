@@ -47,7 +47,8 @@ $script:samplerJob = $null
 function Resolve-DiskInstance {
     param([string]$Letter)
     $inst = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop |
-            Where-Object { $_.Name -match "(^|\s)${Letter}:$" } | Select-Object -First 1
+            Where-Object { @([regex]::Matches($_.Name, '([A-Z]):') | ForEach-Object { $_.Groups[1].Value }) -contains $Letter } |
+            Select-Object -First 1
     if ($inst) {
         return [pscustomobject]@{ Found=$true; Instance=$inst.Name; Scope="Win32_PerfFormattedData_PerfDisk_PhysicalDisk / $($inst.Name)" }
     }
@@ -75,8 +76,9 @@ function Get-DriveList {
     $drives = @()
     $all = @(Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop)
     foreach ($d in $all) {
-        if ($d.Name -match '^\d+\s+([A-Z]):$') {
-            $letter = $Matches[1]
+        # An instance can be named like "0 C: D:" when one disk has several partitions.
+        foreach ($m in [regex]::Matches($d.Name, '([A-Z]):')) {
+            $letter = $m.Groups[1].Value
             $existing = @($drives | ForEach-Object { $_.letter })
             if ($letter -notin $existing) {
                 $drives += [pscustomobject]@{ letter=$letter; drive="${letter}:" }
@@ -92,6 +94,9 @@ function Get-DriveList {
 $sampler = @'
 param($DataPath, $InstanceName, $Drive, $Keep, $ScopeText)
 $history = @()
+$startedAt = Get-Date
+$startedText = $startedAt.ToString('HH:mm:ss')
+$sumRead = 0.0; $sumWrite = 0.0; $sumTotal = 0.0; $sumBusy = 0.0; $sampleCount = 0
 function Write-Snapshot {
     param([string]$Path, [string]$Text)
     $tmp = "$Path.tmp"
@@ -120,6 +125,24 @@ while ($true) {
         $cpu     = [math]::Round([math]::Min([double]$cpuSample.PercentProcessorTime, 100), 1)
         $stamp   = Get-Date -Format 'HH:mm:ss'
 
+        # Cumulative stats for "started since" and per-minute averages.
+        $sumRead += $readMB; $sumWrite += $writeMB; $sumTotal += $totalMB; $sumBusy += $busy
+        $sampleCount++
+        $elapsed = [math]::Round(((Get-Date) - $startedAt).TotalSeconds)
+        $hh = [int][math]::Floor($elapsed / 3600)
+        $mm = [int][math]::Floor(($elapsed % 3600) / 60)
+        $ss = [int]($elapsed % 60)
+        $uptime = '{0:D2}:{1:D2}:{2:D2}' -f $hh, $mm, $ss
+        # Use real elapsed time (each loop is ~950 ms + CIM query), not a fixed 1 s.
+        if ($elapsed -gt 0) {
+            $avgReadMin  = [math]::Round(($sumRead  / $elapsed) * 60, 1)
+            $avgWriteMin = [math]::Round(($sumWrite / $elapsed) * 60, 1)
+            $avgTotalMin = [math]::Round(($sumTotal / $elapsed) * 60, 1)
+        } else {
+            $avgReadMin = 0.0; $avgWriteMin = 0.0; $avgTotalMin = 0.0
+        }
+        $avgBusy     = [math]::Round($sumBusy / $sampleCount, 1)
+
         $history += [pscustomobject]@{ t = $stamp; r = $readMB; w = $writeMB }
         if ($history.Count -gt $Keep) { $history = @($history | Select-Object -Last $Keep) }
 
@@ -135,6 +158,13 @@ while ($true) {
             transfers   = $xfer
             cpu         = $cpu
             active      = ($totalMB -gt 0.5)
+            started     = $startedText
+            uptime      = $uptime
+            samples     = $sampleCount
+            avgReadMin  = $avgReadMin
+            avgWriteMin = $avgWriteMin
+            avgTotalMin = $avgTotalMin
+            avgBusy     = $avgBusy
             history     = $history
         }
         Write-Snapshot -Path $DataPath -Text ($payload | ConvertTo-Json -Depth 6 -Compress)
@@ -181,6 +211,8 @@ $html = @'
   .wrap { max-width:1000px; margin:0 auto; }
   h1 { margin:0; font-size:22px; }
   .sub { color:#94a3b8; margin-bottom:16px; font-size:13px; }
+  .meta { color:#94a3b8; font-size:12px; margin:-8px 0 12px; }
+  .meta strong { color:#e2e8f0; }
   .bar { height:8px; border-radius:6px; background:#1e293b; overflow:hidden; margin-top:8px; }
   .fill { height:100%; width:0%; background:linear-gradient(90deg,#22d3ee,#3b82f6); transition:width .4s; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:16px 0; }
@@ -199,9 +231,10 @@ $html = @'
              background:#334155; border:1px solid #475569; border-radius:6px;
              padding:4px 10px; cursor:pointer; }
   #langBtn:hover { background:#475569; }
-  #driveSel { float:right; margin-right:8px; font:600 12px "Segoe UI",sans-serif;
-              color:#e2e8f0; background:#334155; border:1px solid #475569;
-              border-radius:6px; padding:4px 8px; cursor:pointer; }
+  #driveSel { float:right; margin-right:8px; font:600 13px "Segoe UI",sans-serif;
+              min-width:110px; color:#e2e8f0; background:#334155;
+              border:1px solid #64748b; border-radius:6px;
+              padding:4px 8px; cursor:pointer; }
   footer { color:#64748b; font-size:12px; margin-top:14px; }
   code { background:#0b1220; padding:2px 5px; border-radius:4px; }
 </style>
@@ -212,6 +245,13 @@ $html = @'
     <select id="driveSel" onchange="switchDrive()" title="Select drive / เลือกไดรฟ์"></select>
     <button id="langBtn" type="button" onclick="toggleLang()" title="Switch language / เปลี่ยนภาษา">TH</button></h1>
   <div class="sub"><span data-i18n="subtitle">Live performance counters, updated every second</span> &middot; <span id="status" class="idle" data-i18n="waiting">waiting for data...</span></div>
+  <div class="meta">
+    <span data-i18n="since">Started</span> <strong id="started">--:--:--</strong>
+    (<span data-i18n="running">running</span> <span id="uptime">00:00:00</span>)
+    &middot; <span data-i18n="avgMin">Average / minute</span>:
+    R <span id="avgRead">0.0</span> MB/min &middot; W <span id="avgWrite">0.0</span> MB/min
+    &middot; <span data-i18n="avgBusy">avg busy</span> <span id="avgBusyVal">0.0</span> %
+  </div>
   <div class="bar"><div class="fill" id="busybar"></div></div>
 
   <div class="grid">
@@ -246,7 +286,8 @@ const I18N = {
     legendRead:'Read MB/s (last 60s)', legendWrite:'Write MB/s (last 60s)',
     footer:'Read-only monitor. Run your repair in another terminal and watch this page. Source:',
     active:'ACTIVE - disk I/O in progress', idle:'idle', lost:'connection lost',
-    switching:'switching drive...', switchFailed:'Could not switch drive', langBtn:'TH'
+    switching:'switching drive...', switchFailed:'Could not switch drive', langBtn:'TH',
+    since:'Started', running:'running', avgMin:'Average / minute', avgBusy:'avg busy'
   },
   th: {
     title:'กิจกรรมดิสก์', driveWord:'ไดรฟ์',
@@ -260,7 +301,8 @@ const I18N = {
     legendRead:'อ่าน MB/s (60 วินาทีล่าสุด)', legendWrite:'เขียน MB/s (60 วินาทีล่าสุด)',
     footer:'มอนิเตอร์แบบอ่านอย่างเดียว รันคำสั่งซ่อมในเทอร์มินัลอีกอันแล้วดูหน้านี้ แหล่งข้อมูล:',
     active:'ทำงานอยู่ - กำลังมี I/O ที่ดิสก์', idle:'ว่าง', lost:'ขาดการเชื่อมต่อ',
-    switching:'กำลังเปลี่ยนไดรฟ์...', switchFailed:'เปลี่ยนไดรฟ์ไม่ได้', langBtn:'EN'
+    switching:'กำลังเปลี่ยนไดรฟ์...', switchFailed:'เปลี่ยนไดรฟ์ไม่ได้', langBtn:'EN',
+    since:'เริ่มเมื่อ', running:'ทำงานมาแล้ว', avgMin:'เฉลี่ยต่อนาที', avgBusy:'เฉลี่ยการทำงาน'
   }
 };
 let lang = localStorage.getItem('diskMonLang') || 'en';
@@ -277,8 +319,9 @@ async function loadDrives(){
   const sel = document.getElementById('driveSel');
   try {
     const list = await (await fetch('/api/drives', {cache:'no-store'})).json();
+    const drives = Array.isArray(list) ? list : [list];
     sel.innerHTML = '';
-    list.forEach(function(d){
+    drives.forEach(function(d){
       const opt = document.createElement('option');
       opt.value = d.letter; opt.textContent = d.drive;
       if (d.letter === '{{DRIVE}}') opt.selected = true;
@@ -330,6 +373,11 @@ async function tick() {
       document.getElementById('xfer').textContent  = d.transfers.toFixed(1);
       document.getElementById('cpu').textContent   = d.cpu.toFixed(1);
       document.getElementById('clock').textContent = d.time;
+      document.getElementById('started').textContent = d.started || '--:--:--';
+      document.getElementById('uptime').textContent  = d.uptime || '00:00:00';
+      document.getElementById('avgRead').textContent  = (d.avgReadMin || 0).toFixed(1);
+      document.getElementById('avgWrite').textContent = (d.avgWriteMin || 0).toFixed(1);
+      document.getElementById('avgBusyVal').textContent = (d.avgBusy || 0).toFixed(1);
       if (d.scope) document.getElementById('scopeText').textContent = d.scope;
       document.getElementById('busybar').style.width = Math.min(100, d.busy) + '%';
       const s = document.getElementById('status');
@@ -384,7 +432,8 @@ try {
                 $context.Response.ContentType = 'application/json; charset=utf-8'
             } elseif ($path -eq '/api/drives') {
                 $list = @(Get-DriveList)
-                $bytes = [System.Text.Encoding]::UTF8.GetBytes(($list | ConvertTo-Json -Compress -Depth 4))
+                # -InputObject forces a JSON array even when only one drive exists.
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject @($list) -Compress -Depth 4))
                 $context.Response.ContentType = 'application/json; charset=utf-8'
             } elseif ($path -eq '/api/target') {
                 $raw = [string]$context.Request.QueryString['drive']
@@ -396,6 +445,8 @@ try {
                 } else {
                     $newTarget = Resolve-DiskInstance -Letter $letter
                     Start-Sampler -Letter $letter -Instance $newTarget.Instance -Scope $newTarget.Scope
+                    # Rebuild the page so a reload shows the NEW drive, not the startup letter.
+                    $page = $html.Replace('{{DRIVE}}', $letter).Replace('{{SCOPE}}', [System.Net.WebUtility]::HtmlEncode($newTarget.Scope))
                     $script:lastGoodJson = $null
                     $bytes = [System.Text.Encoding]::UTF8.GetBytes(([ordered]@{
                         drive = "${letter}:"; scope = $newTarget.Scope; found = $newTarget.Found

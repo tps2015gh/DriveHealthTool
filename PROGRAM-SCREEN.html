@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Program Screen - Live Disk Activity / ภาพหน้าจอโปรแกรม - กิจกรรมดิสก์แบบเรียลไทม์</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 18px 32px; background:#f4f6f9; color:#1f2933;
+         font:15px/1.6 "Segoe UI", Tahoma, Arial, sans-serif; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  .sub { color:#616e7c; margin:0 0 14px; }
+  .bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
+  .switcher { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 6px; }
+  .switcher span { color:#7b8794; font-size:12px; margin-right:4px; }
+  button, .btn { font:inherit; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none;
+    background:#fff; color:#52606d; border:1px solid #dfe3e8; border-radius:8px; padding:7px 14px; }
+  .switcher button.active { background:#2563eb; border-color:#2563eb; color:#fff; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#eab308; margin-right:6px; }
+  .dot.live { background:#22c55e; }
+  .status { font-size:13px; color:#52606d; background:#fff; border:1px solid #dfe3e8;
+            border-radius:999px; padding:6px 12px; }
+  .drivebar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:#fff;
+              border:1px solid #dfe3e8; border-radius:10px; padding:10px 14px; margin-bottom:14px; }
+  .drivebar label { font-weight:600; }
+  .drivebar select { font:inherit; font-size:14px; font-weight:600; padding:6px 10px;
+                     border:1px solid #dfe3e8; border-radius:8px; background:#fff; color:#1f2933; }
+  .scope { color:#616e7c; font-size:13px; }
+  .hint { color:#7b8794; font-size:12px; flex-basis:100%; }
+  .frame { background:#fff; border:1px solid #dfe3e8; border-radius:10px; overflow:hidden;
+           box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .frame-bar { display:flex; justify-content:space-between; align-items:center; gap:10px;
+               padding:8px 12px; background:#f8fafc; border-bottom:1px solid #e8ebef;
+               font:12px Consolas,"Courier New",monospace; color:#52606d; }
+  .dots { display:flex; gap:5px; }
+  .dots i { width:10px; height:10px; border-radius:50%; display:block; }
+  iframe { display:block; width:100%; height:min(72vh, 820px); min-height:560px; border:0; background:#fff; }
+  .note { margin-top:14px; background:#fff; border:1px solid #dfe3e8; border-radius:10px;
+          padding:14px 18px; }
+  .note h2 { margin:0 0 8px; font-size:16px; }
+  pre { background:#111827; color:#e5e7eb; padding:12px 14px; border-radius:8px; overflow:auto;
+        font:13px/1.5 Consolas,"Courier New",monospace; margin:8px 0 0; }
+  code { background:#eef1f5; padding:2px 5px; border-radius:4px; font-size:13px; }
+  a { color:#2563eb; }
+  footer { margin-top:18px; color:#7b8794; font-size:12px; text-align:center; }
+  body.lang-en .th, body.lang-th .en { display:none; }
+</style>
+</head>
+<body class="lang-en">
+<div class="wrap">
+
+  <h1 class="en">Program Screen - Live Disk Activity Monitor</h1>
+  <h1 class="th">ภาพหน้าจอโปรแกรม - มอนิเตอร์ดิสก์แบบเรียลไทม์</h1>
+  <p class="sub en">A live view of the real <code>Disk-Activity-Monitor.ps1</code> dashboard, embedded below &middot; read-only, updates live. You must start the monitor first; for a still image see <code>screenshots/dashboard.png</code>.</p>
+  <p class="sub th">หน้าแสดงแดชบอร์ดจริงจาก <code>Disk-Activity-Monitor.ps1</code> แบบฝังด้านล่าง &middot; อ่านอย่างเดียว อัปเดตแบบเรียลไทม์ ต้องเริ่มมอนิเตอร์ก่อน สำหรับภาพนิ่งดู <code>screenshots/dashboard.png</code></p>
+
+  <div class="switcher">
+    <span>ภาษา / Language:</span>
+    <button type="button" data-lang="en" class="active" aria-pressed="true">English</button>
+    <button type="button" data-lang="th" aria-pressed="false">ไทย</button>
+  </div>
+
+  <div class="bar">
+    <span class="status"><span id="dot" class="dot"></span><span id="statusText" class="en">Checking http://localhost:8765/ ...</span><span id="statusTextTh" class="th">กำลังตรวจ http://localhost:8765/ ...</span></span>
+    <button type="button" id="reloadBtn"><span class="en">Reload screen</span><span class="th">โหลดหน้าจอใหม่</span></button>
+    <a class="btn" href="http://localhost:8765/" target="_blank" rel="noopener"><span class="en">Open in new tab</span><span class="th">เปิดในแท็บใหม่</span></a>
+    <a class="btn" href="QUICKSTART.html"><span class="en">Quick start guide</span><span class="th">คู่มือเริ่มต้นใช้งาน</span></a>
+  </div>
+
+  <div class="drivebar">
+    <label for="driveSelect"><span class="en">Monitoring drive:</span><span class="th">ไดรฟ์ที่มอนิเตอร์:</span></label>
+    <select id="driveSelect" title="Select drive / เลือกไดรฟ์"></select>
+    <span class="scope"><span class="en">Data source is shown at the bottom of the dashboard.</span><span class="th">แหล่งข้อมูลแสดงที่ด้านล่างของแดชบอร์ด</span></span>
+    <span class="hint en">This selector starts at C: — choose the drive you started the monitor with (e.g. D:). If the selected drive is gone, the monitor falls back to the <code>_Total</code> counter.</span>
+    <span class="hint th">เมนูนี้ตั้งค่าเริ่มต้นที่ C: — เลือกไดรฟ์ที่ใช้เริ่มมอนิเตอร์ (เช่น D:) หากไดรฟ์ที่เลือกหายไป มอนิเตอร์จะใช้ตัวนับ <code>_Total</code> แทน</span>
+  </div>
+
+  <div class="frame">
+    <div class="frame-bar">
+      <span class="dots"><i style="background:#ef4444"></i><i style="background:#eab308"></i><i style="background:#22c55e"></i></span>
+      <span>http://localhost:8765/</span>
+      <span>Disk-Activity-Monitor.ps1</span>
+    </div>
+    <iframe id="screen" src="http://localhost:8765/" title="Live disk activity monitor / มอนิเตอร์ดิสก์แบบเรียลไทม์"></iframe>
+  </div>
+
+  <div class="note">
+    <h2 class="en">What you are looking at</h2>
+    <h2 class="th">สิ่งที่กำลังแสดงอยู่</h2>
+    <p class="en">Live read/write MB/s, disk busy %, queue length, transfers and CPU, with a 60-second chart. Below the status line it shows when monitoring started, the uptime, and per-minute averages for read, write and busy %. Use the drive dropdown in the dashboard header to switch drives without restarting. The <strong>TH / EN</strong> button inside the dashboard switches its language (remembered). This page only embeds the dashboard &mdash; it does not change any data.</p>
+    <p class="th">ความเร็วอ่าน/เขียน MB/s, % การทำงานของดิสก์, ความยาวคิว, จำนวนครั้งการถ่ายโอนข้อมูล และ CPU พร้อมกราฟ 60 วินาที ใต้บรรทัดสถานะจะแสดงเวลาที่เริ่มมอนิเตอร์ เวลาที่ทำงานมาแล้ว และค่าเฉลี่ยต่อนาทีของการอ่าน/เขียนและ % การทำงาน ใช้เมนูเลือกไดรฟ์ที่หัวหน้าแดชบอร์ดเพื่อเปลี่ยนไดรฟ์โดยไม่ต้องเริ่มใหม่ ปุ่ม <strong>TH / EN</strong> ภายในแดชบอร์ดใช้สลับภาษา (ระบบจำค่าไว้) หน้านี้เป็นเพียงการฝังแดชบอร์ด &mdash; ไม่เปลี่ยนแปลงข้อมูลใด ๆ</p>
+    <p class="en">To start the monitor yourself (PowerShell 7+ <strong>required</strong>; if 8765 is busy the script prints the next port it uses):</p>
+    <p class="th">หากต้องการเริ่มมอนิเตอร์เอง (<strong>ต้องใช้</strong> PowerShell 7+; หากพอร์ต 8765 ไม่ว่าง สคริปต์จะพิมพ์พอร์ตที่ใช้งานจริง):</p>
+    <pre>.\Disk-Activity-Monitor.ps1 -DriveLetter D -Port 8765</pre>
+  </div>
+
+  <footer class="en">Program screen viewer &middot; source: Disk-Activity-Monitor.ps1 &middot; 2026-12-16</footer>
+  <footer class="th">หน้าแสดงภาพหน้าจอโปรแกรม &middot; แหล่งที่มา: Disk-Activity-Monitor.ps1 &middot; 2026-12-16</footer>
+</div>
+
+<iframe id="switchFrame" src="about:blank" style="display:none" title="drive switch"></iframe>
+
+<script>
+(function () {
+  var KEY = 'dht-screen-lang';
+  function setLang(lang) {
+    if (lang !== 'en' && lang !== 'th') { lang = 'en'; }
+    document.body.className = 'lang-' + lang;
+    document.documentElement.lang = lang;
+    var buttons = document.querySelectorAll('.switcher button');
+    for (var i = 0; i < buttons.length; i++) {
+      var active = buttons[i].getAttribute('data-lang') === lang;
+      buttons[i].classList.toggle('active', active);
+      buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    try { localStorage.setItem(KEY, lang); } catch (e) {}
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  setLang(saved || 'en');
+  var buttons = document.querySelectorAll('.switcher button');
+  for (var i = 0; i < buttons.length; i++) {
+    buttons[i].addEventListener('click', function () { setLang(this.getAttribute('data-lang')); });
+  }
+
+  var BASE = 'http://localhost:8765';
+  var screen = document.getElementById('screen');
+  var switchFrame = document.getElementById('switchFrame');
+  var driveSel = document.getElementById('driveSelect');
+
+  // The monitor validates the letter itself via /api/target, so a simple C-Z list is enough.
+  for (var i = 0; i < 24; i++) {
+    var letter = String.fromCharCode(67 + i);
+    var option = document.createElement('option');
+    option.value = letter;
+    option.textContent = letter + ':';
+    driveSel.appendChild(option);
+  }
+  driveSel.value = 'C';
+
+  function setStatus(live) {
+    document.getElementById('dot').className = live ? 'dot live' : 'dot';
+    document.getElementById('statusText').textContent = live
+      ? 'Live - dashboard is running' : 'Not running - start Disk-Activity-Monitor.ps1 (see below)';
+    document.getElementById('statusTextTh').textContent = live
+      ? 'กำลังทำงาน - แดชบอร์ดออนไลน์' : 'ยังไม่ทำงาน - เริ่ม Disk-Activity-Monitor.ps1 (ดูด้านล่าง)';
+  }
+
+  // no-cors fetch succeeds on network success without needing CORS headers.
+  function probe() {
+    fetch(BASE + '/api/stats?t=' + Date.now(), { mode: 'no-cors' })
+      .then(function () { setStatus(true); })
+      .catch(function () { setStatus(false); });
+  }
+
+  function reloadScreen() {
+    screen.src = BASE + '/?t=' + Date.now();
+    probe();
+  }
+
+  driveSel.addEventListener('change', function () {
+    // Navigating a hidden iframe needs no CORS; the monitor validates the drive letter.
+    switchFrame.onload = function () { switchFrame.onload = null; reloadScreen(); };
+    switchFrame.onerror = function () { switchFrame.onerror = null; setStatus(false); };
+    switchFrame.src = BASE + '/api/target?drive=' + encodeURIComponent(driveSel.value);
+  });
+
+  document.getElementById('reloadBtn').addEventListener('click', reloadScreen);
+  screen.addEventListener('load', function () { setStatus(true); });
+  probe();
+})();
+</script>
+</body>
+</html>

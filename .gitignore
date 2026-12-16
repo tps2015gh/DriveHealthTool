@@ -24,6 +24,10 @@ gh-token*
 *.tmp
 *.temp
 
+# Internal audit/review reports - never publish
+AUDIT-*.md
+PUSH-REVIEW-TH.md
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

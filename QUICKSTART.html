@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Drive Health Tools - Quick Start</title>
+<title>Drive Health Tools - Quick Start / คู่มือเริ่มต้นใช้งาน</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -12,89 +12,223 @@
   .wrap { max-width:920px; margin:0 auto; }
   h1 { margin:0 0 4px; font-size:28px; }
   h2 { margin:0 0 12px; font-size:18px; }
-  .sub { color:#616e7c; margin-bottom:24px; }
+  .sub { color:#616e7c; margin-bottom:16px; }
+
+  /* language switcher */
+  .switcher { display:flex; align-items:center; gap:6px; margin:0 0 22px; flex-wrap:wrap; }
+  .switcher span { color:#7b8794; font-size:12px; margin-right:4px; }
+  .switcher button { font:inherit; font-size:13px; font-weight:600; cursor:pointer;
+    background:#fff; color:#52606d; border:1px solid #dfe3e8; border-radius:999px;
+    padding:5px 14px; }
+  .switcher button.active { background:#2563eb; border-color:#2563eb; color:#fff; }
+
   .card { background:#fff; border:1px solid #dfe3e8; border-radius:10px;
           padding:18px 22px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
   .step { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center;
           background:#2563eb; color:#fff; border-radius:50%; font-weight:700; margin-right:8px; }
   pre { background:#111827; color:#e5e7eb; padding:14px 16px; border-radius:8px; overflow:auto;
-        font:13px/1.5 Consolas, "Courier New", monospace; margin:10px 0 0; }
+        font:13px/1.5 Consolas, "Courier New", monospace; margin:10px 0; }
+  pre .cm { color:#9ca3af; }
   code { background:#eef1f5; padding:2px 5px; border-radius:4px; font-size:13px; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
-  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #e8ebef; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #e8ebef; vertical-align:top; }
   th { color:#52606d; width:90px; }
   .warn { background:#fff4d6; border-left:4px solid #eab308; padding:12px 16px;
           border-radius:0 6px 6px 0; margin:14px 0; }
   .ok { background:#e3f6e9; border-left:4px solid #22c55e; padding:12px 16px; border-radius:0 6px 6px 0; }
   a { color:#2563eb; }
   footer { margin-top:24px; color:#7b8794; font-size:12px; text-align:center; }
+
+  /* show / hide by selected language */
+  body.lang-en .th, body.lang-th .en { display:none; }
+  body.lang-both .en, body.lang-both .th { display:block; }
+  body.lang-both h1.th, body.lang-both .sub.th, body.lang-both p.th,
+  body.lang-both .warn .th, body.lang-both .ok .th, body.lang-both footer.th {
+    border-top:1px dashed #dfe3e8; margin-top:12px; padding-top:12px;
+  }
+
+  /* printing always includes both languages */
+  @media print {
+    @page { margin:15mm; }
+    body { background:#fff; padding:0; }
+    .switcher { display:none; }
+    .en, .th { display:block !important; }
+    .th { border-top:1px dashed #bbb; margin-top:10px; padding-top:10px; }
+    pre { background:#fff !important; color:#111; border:1px solid #bbb; white-space:pre-wrap; }
+    pre .cm { color:#555; }
+    h1, h2 { break-after:avoid; }
+    a { color:#000; text-decoration:underline; }
+    .card { box-shadow:none; break-inside:avoid; }
+  }
 </style>
 </head>
-<body>
+<body class="lang-both">
 <div class="wrap">
-  <h1>Drive Health Tools - Quick Start</h1>
-  <div class="sub">Windows file-system check, repair, and dirty-volume cleanup &middot; run from PowerShell in this folder</div>
+
+  <h1 class="en">Drive Health Tools - Quick Start</h1>
+  <h1 class="th">เครื่องมือตรวจสุขภาพดิสก์ - คู่มือเริ่มต้นใช้งาน</h1>
+  <div class="sub en">Windows file-system check, repair, and dirty-volume cleanup &middot; run from PowerShell in this folder</div>
+  <div class="sub th">ตรวจและซ่อมระบบไฟล์ และเคลียร์สถานะไดรฟ์ที่ค้าง (dirty volume) บน Windows &middot; รันจาก PowerShell ในโฟลเดอร์นี้</div>
+
+  <div class="switcher">
+    <span>ภาษา / Language:</span>
+    <button type="button" data-lang="en" aria-pressed="false">English</button>
+    <button type="button" data-lang="th" aria-pressed="false">ไทย</button>
+    <button type="button" data-lang="both" class="active" aria-pressed="true">Both / ทั้งสอง</button>
+  </div>
+
+  <div class="card">
+    <h2 class="en">What this tool is for</h2>
+    <h2 class="th">เครื่องมือนี้ไว้ทำอะไร</h2>
+    <p class="en">A small set of PowerShell scripts for Windows drives. It checks a drive for file-system errors <strong>without changing anything</strong>, helps you repair the problems it finds, clears a lingering <em>"Warning / Full Repair Needed"</em> status from Windows Storage, and shows live disk activity while a repair runs. Nothing is uploaded anywhere &mdash; all reports stay in the <code>out\</code> folder on your computer.</p>
+    <p class="th">ชุดสคริปต์ PowerShell ขนาดเล็กสำหรับไดรฟ์บน Windows ใช้ตรวจหาข้อผิดพลาดของระบบไฟล์ <strong>โดยไม่เปลี่ยนแปลงข้อมูล</strong> ช่วยซ่อมปัญหาที่พบ เคลียร์สถานะ <em>"คำเตือน / ต้องซ่อมแบบเต็ม"</em> ที่ค้างอยู่ใน Windows Storage และแสดงกิจกรรมของดิสก์แบบเรียลไทม์ขณะซ่อม ข้อมูลไม่ได้ถูกอัปโหลดไปที่ใด &mdash; รายงานทั้งหมดอยู่ในโฟลเดอร์ <code>out\</code> ในเครื่องของคุณ</p>
+    <table>
+      <tr><th>Check-Drive.ps1</th><td><span class="en">Read-only <code>chkdsk</code> scan; writes an HTML report + JSON result.</span><span class="th">สแกน <code>chkdsk</code> แบบอ่านอย่างเดียว สร้างรายงาน HTML และผลลัพธ์ JSON</span></td></tr>
+      <tr><th>Fix-Drive.ps1</th><td><span class="en">Shows found problems, lets you choose the repair, then runs it with admin rights.</span><span class="th">แสดงปัญหาที่พบ ให้คุณเลือกวิธีซ่อม แล้วรันด้วยสิทธิ์ผู้ดูแลระบบ</span></td></tr>
+      <tr><th>Clear-StorageWarning.ps1</th><td><span class="en">Fixes "CHKDSK is clean but Storage still shows Warning" (dirty volume).</span><span class="th">แก้กรณี "CHKDSK สะอาดแต่ Storage ยังขึ้นคำเตือน" (ไดรฟ์สถานะสกปรก)</span></td></tr>
+      <tr><th>Disk-Activity-Monitor.ps1</th><td><span class="en">Live web dashboard: read/write speed, busy %, queue and CPU. Read-only.</span><span class="th">หน้าเว็บแดชบอร์ด: ความเร็วอ่าน/เขียน % การทำงาน คิว และ CPU แบบเรียลไทม์ (อ่านอย่างเดียว)</span></td></tr>
+      <tr><th>Check-SensitiveData.ps1</th><td><span class="en">Scans the repo for secrets before publishing (no changes made).</span><span class="th">สแกน repo หาข้อมูลอ่อนไหวก่อนเผยแพร่ (ไม่เปลี่ยนแปลงไฟล์)</span></td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2 class="en">Requirements</h2>
+    <h2 class="th">ความต้องการของระบบ</h2>
+    <p class="en">Windows 10/11 or Windows Server &middot; Windows PowerShell 5.1+ or PowerShell 7+ (the <strong>live monitor needs PowerShell 7+</strong>) &middot; Administrator rights <strong>only for the repair step</strong> (the script can relaunch itself elevated). If script execution is blocked, run <code>Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass</code> in that PowerShell window.</p>
+    <p class="th">Windows 10/11 หรือ Windows Server &middot; Windows PowerShell 5.1+ หรือ PowerShell 7+ (<strong>มอนิเตอร์แบบเรียลไทม์ต้องใช้ PowerShell 7+</strong>) &middot; ต้องใช้สิทธิ์ผู้ดูแลระบบ <strong>เฉพาะตอนซ่อม</strong> (สคริปต์สามารถเรียกตัวเองใหม่ด้วยสิทธิ์ผู้ดูแลระบบได้) หากระบบบล็อกการรันสคริปต์ ให้รัน <code>Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass</code> ในหน้าต่าง PowerShell นั้น</p>
+  </div>
 
   <div class="warn">
-    <strong>Before repairing:</strong> back up important files. Repairs can move or change data.
-    The check tool is read-only; repair tools ask for confirmation and administrator rights.
+    <strong class="en">Before repairing:</strong><strong class="th">ก่อนซ่อม:</strong>
+    <span class="en">back up important files. Repairs can move or change data. The check tool is read-only; repair tools ask for confirmation and administrator rights.</span>
+    <span class="th">ให้สำรองไฟล์สำคัญไว้ก่อน การซ่อมอาจย้ายหรือเปลี่ยนข้อมูล เครื่องมือตรวจเป็นแบบอ่านอย่างเดียว ส่วนเครื่องมือซ่อมจะขอยืนยันและสิทธิ์ผู้ดูแลระบบ</span>
   </div>
 
   <div class="card">
-    <h2><span class="step">1</span>Check the drive (read-only)</h2>
+    <h2 class="en"><span class="step">1</span>Check the drive (read-only)</h2>
+    <h2 class="th"><span class="step">1</span>ตรวจไดรฟ์ (อ่านอย่างเดียว)</h2>
     <pre>.\Check-Drive.ps1 -DriveLetter D</pre>
-    <p>Opens/writes <code>out\drive-D-report.html</code> (report) and <code>out\drive-D-result.json</code> (result used by the other tools).
-       <a href="examples/sample-report.html">View the sanitized sample report</a> (placeholders only, no real drive data).</p>
+    <p class="en">Writes <code>out\drive-D-report.html</code> (report) and <code>out\drive-D-result.json</code> (result used by the other tools). If several result files exist, <code>Fix-Drive.ps1</code> asks which one to use, or you can pass <code>-ResultPath</code>. Sanitized examples: <a href="examples/sample-report.html">sample report</a> and <a href="examples/sample-result.json">sample result JSON</a> &mdash; placeholders only, no real drive data.</p>
+    <p class="th">สร้าง <code>out\drive-D-report.html</code> (รายงาน) และ <code>out\drive-D-result.json</code> (ผลลัพธ์ที่เครื่องมืออื่นนำไปใช้) หากมีไฟล์ผลลัพธ์หลายไฟล์ <code>Fix-Drive.ps1</code> จะถามเลือก หรือคุณระบุ <code>-ResultPath</code> ได้ ตัวอย่างที่ลบข้อมูลจริงออกแล้ว: <a href="examples/sample-report.html">รายงานตัวอย่าง</a> และ <a href="examples/sample-result.json">ผลลัพธ์ JSON ตัวอย่าง</a> &mdash; เป็นข้อมูลจำลองเท่านั้น</p>
   </div>
 
   <div class="card">
-    <h2><span class="step">2</span>Choose and fix a file-system problem</h2>
+    <h2 class="en"><span class="step">2</span>Choose and fix a file-system problem</h2>
+    <h2 class="th"><span class="step">2</span>เลือกและซ่อมปัญหาระบบไฟล์</h2>
     <pre>.\Fix-Drive.ps1</pre>
-    <p>Shows the problems found and offers:</p>
+    <p class="en">Shows the problems found and offers:</p>
+    <p class="th">แสดงปัญหาที่พบ แล้วให้เลือกหนึ่งในตัวเลือกนี้:</p>
     <table>
-      <tr><th>1</th><td>Quick fix - <code>chkdsk /f</code> (logical file-system errors)</td></tr>
-      <tr><th>2</th><td>Full fix + sectors - <code>chkdsk /r</code> (also scans for bad sectors; slower)</td></tr>
-      <tr><th>3</th><td>Re-run the read-only check and refresh the HTML report</td></tr>
-      <tr><th>4</th><td>Exit without changing anything</td></tr>
+      <tr><th>1</th><td><span class="en">Quick fix &mdash; <code>chkdsk /f</code> (logical file-system errors)</span><span class="th">ซ่อมเร็ว &mdash; <code>chkdsk /f</code> (ข้อผิดพลาดเชิงตรรกะของระบบไฟล์)</span></td></tr>
+      <tr><th>2</th><td><span class="en">Full fix + sectors &mdash; <code>chkdsk /r</code> (also scans for bad sectors; slower)</span><span class="th">ซ่อมเต็ม + เซกเตอร์ &mdash; <code>chkdsk /r</code> (สแกนเซกเตอร์เสียด้วย ช้ากว่า)</span></td></tr>
+      <tr><th>3</th><td><span class="en">Re-run the read-only check and refresh the HTML report</span><span class="th">รันตรวจแบบอ่านอย่างเดียวอีกครั้ง และอัปเดตรายงาน HTML</span></td></tr>
+      <tr><th>4</th><td><span class="en">Exit without changing anything</span><span class="th">ออกโดยไม่เปลี่ยนแปลงข้อมูลใด ๆ</span></td></tr>
     </table>
-    <p>You can also target a result file: <code>.\Fix-Drive.ps1 -ResultPath .\out\drive-D-result.json</code></p>
+    <p class="en">You can also point it at a specific result file: <code>.\Fix-Drive.ps1 -ResultPath .\out\drive-D-result.json</code>. After repairing it re-runs a read-only check by default (skip with <code>-NoRecheck</code>) and writes a log like <code>out\drive-D-fix-&lt;timestamp&gt;.txt</code>.</p>
+    <p class="th">สามารถระบุไฟล์ผลลัพธ์ได้โดยตรง: <code>.\Fix-Drive.ps1 -ResultPath .\out\drive-D-result.json</code> หลังซ่อมสคริปต์จะตรวจแบบอ่านอย่างเดียวอีกครั้งโดยค่าเริ่มต้น (ข้ามได้ด้วย <code>-NoRecheck</code>) และสร้างไฟล์บันทึก เช่น <code>out\drive-D-fix-&lt;timestamp&gt;.txt</code></p>
   </div>
 
   <div class="card">
-    <h2><span class="step">3</span>Clear "CHKDSK clean, Storage still says Warning / Full Repair Needed"</h2>
-    <pre>.\Clear-StorageWarning.ps1 -DriveLetter D -DryRun   # preview, no changes
-.\Clear-StorageWarning.ps1 -DriveLetter D           # real repair (UAC + type YES)</pre>
-    <p>Writes <code>out\drive-D-dirty-fix-report.html</code> and a log. If the volume is in use, add <code>-ForceDismount</code>.</p>
-    <div class="ok">After repair, eject/reinsert the removable drive (or restart) and re-run step 1 if the warning remains.</div>
+    <h2 class="en"><span class="step">3</span>Clear "CHKDSK clean, Storage still says Warning / Full Repair Needed"</h2>
+    <h2 class="th"><span class="step">3</span>เคลียร์กรณี "CHKDSK สะอาดแต่ Storage ยังขึ้นคำเตือน / ต้องซ่อมแบบเต็ม"</h2>
+    <pre>.\Clear-StorageWarning.ps1 -DriveLetter D -DryRun   <span class="cm en"># preview, no changes</span><span class="cm th"># ดูก่อน ไม่เปลี่ยนแปลง</span>
+.\Clear-StorageWarning.ps1 -DriveLetter D           <span class="cm en"># real repair: type YES, then accept UAC</span><span class="cm th"># ซ่อมจริง: พิมพ์ YES แล้วกด UAC</span></pre>
+    <p class="en">The real repair (not <code>-DryRun</code>) writes <code>out\drive-D-dirty-fix-report.html</code> and a log. If the volume is in use, add <code>-ForceDismount</code>.</p>
+    <p class="th">การซ่อมจริง (ไม่ใช่ <code>-DryRun</code>) จะสร้าง <code>out\drive-D-dirty-fix-report.html</code> และไฟล์บันทึก หากไดรฟ์ถูกใช้งานอยู่ให้เพิ่ม <code>-ForceDismount</code></p>
+    <div class="ok">
+      <span class="en">After repair, eject/reinsert the removable drive (or restart) and re-run step 1 if the warning remains.</span>
+      <span class="th">หลังซ่อม ให้ถอดไดรฟ์ที่ถอดได้ออกแล้วเสียบกลับเข้าไปใหม่ (หรือรีสตาร์ทเครื่อง) แล้วรันขั้นตอนที่ 1 ใหม่หากยังมีคำเตือนอยู่</span>
+    </div>
   </div>
 
   <div class="card">
-    <h2><span class="step">4</span>Watch disk activity in real time</h2>
+    <h2 class="en"><span class="step">4</span>Watch disk activity in real time</h2>
+    <h2 class="th"><span class="step">4</span>ดูกิจกรรมของดิสก์แบบเรียลไทม์</h2>
     <pre>.\Disk-Activity-Monitor.ps1 -DriveLetter D</pre>
-    <p>Then open <a href="http://localhost:8765/">http://localhost:8765/</a> in a browser. It shows live read/write MB/s,
-       disk busy %, queue, transfers and CPU, with a 60-second chart. Run your repair in another terminal and watch the graph move.</p>
-    <p>Use the <strong>drive dropdown</strong> in the page header to switch drives live (for example D: to E:) without restarting the app. Every indicator has a short explanation, and the <strong>TH / EN</strong> button switches Thai/English (your choice is remembered).</p>
-    <p>The monitor is read-only. Press Ctrl+C in its terminal to stop it (or visit <code>/stop</code>).</p>
+    <p class="en">Then open <a href="http://localhost:8765/">http://localhost:8765/</a> in a browser (or the real URL printed in the terminal). It shows live read/write MB/s, disk busy %, queue, transfers and CPU with a 60-second chart. Run your repair in another terminal and watch the graph move. Use the <strong>drive dropdown</strong> in the page header to switch drives live (for example D: to E:) without restarting the app. Every indicator has a short explanation, and the <strong>TH / EN</strong> button switches Thai/English (your choice is remembered). The monitor is read-only. If port 8765 is busy, the script tries the next ports and prints the real URL in the terminal; set a fixed one with <code>-Port 8765</code>. Press Ctrl+C in its terminal to stop it (or visit <code>/stop</code>).</p>
+    <p class="th">จากนั้นเปิด <a href="http://localhost:8765/">http://localhost:8765/</a> ในเบราว์เซอร์ (หรือ URL จริงที่สคริปต์พิมพ์ในเทอร์มินัล) จะแสดงความเร็วอ่าน/เขียน MB/s, % การทำงานของดิสก์, คิว, จำนวนครั้งการถ่ายโอนข้อมูล และ CPU พร้อมกราฟย้อนหลัง 60 วินาที รันคำสั่งซ่อมในเทอร์มินัลอีกหน้าต่าง แล้วดูกราฟเคลื่อนไหว ใช้ <strong>เมนูเลือกไดรฟ์</strong> ที่หัวหน้าเว็บเพื่อเปลี่ยนไดรฟ์ได้ทันที (เช่น D: เป็น E:) โดยไม่ต้องเริ่มแอปใหม่ ทุกตัวชี้วัดมีคำอธิบายสั้น ๆ และปุ่ม <strong>TH / EN</strong> ใช้สลับภาษาไทย/อังกฤษ (ระบบจะจำที่คุณเลือก) มอนิเตอร์เป็นแบบอ่านอย่างเดียว หากพอร์ต 8765 ไม่ว่าง สคริปต์จะลองพอร์ตถัดไปและแสดง URL จริงในเทอร์มินัล หรือกำหนดพอร์ตเองด้วย <code>-Port 8765</code> กด Ctrl+C ที่หน้าต่างเทอร์มินัลเพื่อหยุด (หรือเปิด <code>/stop</code>)</p>
   </div>
 
   <div class="card">
-    <h2>CHKDSK exit codes</h2>
+    <h2 class="en">CHKDSK exit codes</h2>
+    <h2 class="th">รหัสผลลัพธ์ของ CHKDSK</h2>
     <table>
-      <tr><th>0</th><td>No errors found</td></tr>
-      <tr><th>1</th><td>Errors found and corrected</td></tr>
-      <tr><th>2</th><td>Errors found but not all corrected; dismount or restart may be needed</td></tr>
-      <tr><th>3</th><td>Check could not complete (usually needs administrator rights)</td></tr>
+      <tr><th>0</th><td><span class="en">No errors found</span><span class="th">ไม่พบข้อผิดพลาด</span></td></tr>
+      <tr><th>1</th><td><span class="en">Errors found and corrected</span><span class="th">พบข้อผิดพลาดและแก้ไขแล้ว</span></td></tr>
+      <tr><th>2</th><td><span class="en">Errors found but not all corrected; dismount or restart may be needed</span><span class="th">พบข้อผิดพลาดแต่แก้ไม่หมด อาจต้องถอดไดรฟ์หรือรีสตาร์ทเครื่อง</span></td></tr>
+      <tr><th>3</th><td><span class="en">Check could not complete (usually needs administrator rights)</span><span class="th">ตรวจไม่สำเร็จ (มักต้องใช้สิทธิ์ผู้ดูแลระบบ)</span></td></tr>
     </table>
   </div>
 
   <div class="card">
-    <h2>Publish to GitHub</h2>
-    <pre>git remote add origin https://github.com/&lt;your-username&gt;/&lt;your-repo&gt;.git
-git push -u origin main</pre>
-    <p>Or upload <code>DriveHealthTool.zip</code> directly. Run <code>.\Check-SensitiveData.ps1</code> and enable the pre-commit guard with <code>git config core.hooksPath .githooks</code> first. Sample files contain placeholders only. See <a href="README.md">README.md</a> and <a href="SECURITY.md">SECURITY.md</a>.</p>
+    <h2 class="en">Common parameters</h2>
+    <h2 class="th">พารามิเตอร์ที่ใช้บ่อย</h2>
+    <table>
+      <tr><th>-DriveLetter</th><td>D</td><td><span class="en">Drive to check / repair / monitor.</span><span class="th">ไดรฟ์ที่จะตรวจ / ซ่อม / มอนิเตอร์</span></td></tr>
+      <tr><th>-OutputDirectory</th><td>.\out</td><td><span class="en">Where HTML and JSON results are written.</span><span class="th">ตำแหน่งที่สร้างรายงาน HTML และ JSON</span></td></tr>
+      <tr><th>-DryRun</th><td>off</td><td><span class="en">Preview the dirty-volume repair without changing anything.</span><span class="th">ดูตัวอย่างการซ่อมไดรฟ์ที่ค้าง โดยไม่เปลี่ยนแปลงข้อมูล</span></td></tr>
+      <tr><th>-Force</th><td>off</td><td><span class="en">Repair even if the volume currently looks healthy.</span><span class="th">ซ่อมแม้ไดรฟ์ขณะนี้ดูเหมือนปกติ</span></td></tr>
+      <tr><th>-ForceDismount</th><td>off</td><td><span class="en">Add /x to force a dismount when the volume is in use.</span><span class="th">เพิ่ม /x เพื่อบังคับถอดไดรฟ์เมื่อกำลังถูกใช้งาน</span></td></tr>
+      <tr><th>-ResultPath</th><td>none</td><td><span class="en">Use a specific check JSON file.</span><span class="th">ใช้ไฟล์ผลลัพธ์ JSON ที่ระบุ</span></td></tr>
+      <tr><th>-NoRecheck</th><td>off</td><td><span class="en">Skip the verification check after repair.</span><span class="th">ข้ามการตรวจยืนยันหลังซ่อม</span></td></tr>
+      <tr><th>-Port</th><td>8765</td><td><span class="en">Monitor port; next ports are tried if busy.</span><span class="th">พอร์ตของมอนิเตอร์ จะลองพอร์ตถัดไปถ้าพอร์ตไม่ว่าง</span></td></tr>
+      <tr><th>-HistorySize</th><td>60</td><td><span class="en">Seconds shown in the monitor chart.</span><span class="th">จำนวนวินาทีที่แสดงในกราฟของมอนิเตอร์</span></td></tr>
+    </table>
   </div>
 
-  <footer>Quick start v1.1 &middot; scripts: Check-Drive.ps1, Fix-Drive.ps1, Clear-StorageWarning.ps1, Disk-Activity-Monitor.ps1</footer>
+  <div class="card">
+    <h2 class="en">Publish to GitHub (optional)</h2>
+    <h2 class="th">อัปโหลดขึ้น GitHub (ไม่บังคับ)</h2>
+    <p class="en">The repository is <a href="https://github.com/tps2015gh/DriveHealthTool">github.com/tps2015gh/DriveHealthTool</a>. For your own copy: check for sensitive data, install the pre-commit guard, and commit only project files (not the internal <code>AUDIT-*.md</code> reports), then push:</p>
+    <p class="th">repo อยู่ที่ <a href="https://github.com/tps2015gh/DriveHealthTool">github.com/tps2015gh/DriveHealthTool</a> สำหรับสำเนาของคุณเอง: ตรวจข้อมูลอ่อนไหว ติดตั้ง pre-commit guard คอมมิตเฉพาะไฟล์โปรเจกต์ (ไม่ใช่รายงานภายใน <code>AUDIT-*.md</code>) แล้วจึง push:</p>
+    <pre>.\Check-SensitiveData.ps1
+git config core.hooksPath .githooks
+git add README.md QUICKSTART.html PROGRAM-SCREEN.html Disk-Activity-Monitor.ps1 screenshots\
+git commit -m "Update bilingual docs and dashboard"
+git remote add origin https://github.com/tps2015gh/DriveHealthTool.git   <span class="cm en"># only if no remote yet</span><span class="cm th"># เฉพาะกรณียังไม่มี remote</span>
+git branch -M main
+git push -u origin main</pre>
+    <p class="en">A zip for sharing must be <strong>rebuilt after every edit</strong> — an old zip will not contain the screenshots or updated docs, and the scanner skips <code>.zip</code> files. Sample files contain placeholders only. See <a href="README.md">README.md</a> and <a href="SECURITY.md">SECURITY.md</a>.</p>
+    <p class="th">ไฟล์ zip สำหรับแจกต้อง<strong>สร้างใหม่หลังแก้ไฟล์ทุกครั้ง</strong> เพราะ zip เก่าจะไม่มีภาพหน้าจอและเอกสารใหม่ และโปรแกรมสแกนข้ามไฟล์ <code>.zip</code> ไฟล์ตัวอย่างมีเฉพาะข้อมูลจำลอง ดูเพิ่มเติมที่ <a href="README.md">README.md</a> และ <a href="SECURITY.md">SECURITY.md</a></p>
+  </div>
+
+  <footer class="en">Quick start guide, revision 2 (documentation) &middot; EN / TH &middot; scripts: Check-Drive.ps1, Fix-Drive.ps1, Clear-StorageWarning.ps1, Disk-Activity-Monitor.ps1, Check-SensitiveData.ps1</footer>
+  <footer class="th">คู่มือเริ่มต้น ฉบับที่ 2 (เอกสาร) &middot; ไทย / อังกฤษ &middot; สคริปต์: Check-Drive.ps1, Fix-Drive.ps1, Clear-StorageWarning.ps1, Disk-Activity-Monitor.ps1, Check-SensitiveData.ps1</footer>
 </div>
+
+<script>
+(function () {
+  var KEY = 'dht-quickstart-lang';
+  var allowed = ['en', 'th', 'both'];
+
+  // Label each language block so screen readers and hyphenation know the language.
+  var en = document.querySelectorAll('.en');
+  for (var i = 0; i < en.length; i++) { en[i].setAttribute('lang', 'en'); }
+  var th = document.querySelectorAll('.th');
+  for (var i = 0; i < th.length; i++) { th[i].setAttribute('lang', 'th'); }
+
+  function setLang(lang) {
+    if (allowed.indexOf(lang) === -1) { lang = 'both'; }
+    document.body.className = 'lang-' + lang;
+    document.documentElement.lang = (lang === 'th') ? 'th' : 'en';
+    var buttons = document.querySelectorAll('.switcher button');
+    for (var i = 0; i < buttons.length; i++) {
+      var active = buttons[i].getAttribute('data-lang') === lang;
+      buttons[i].classList.toggle('active', active);
+      buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    try { localStorage.setItem(KEY, lang); } catch (e) {}
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  setLang(saved || 'both');
+  var buttons = document.querySelectorAll('.switcher button');
+  for (var i = 0; i < buttons.length; i++) {
+    buttons[i].addEventListener('click', function () {
+      setLang(this.getAttribute('data-lang'));
+    });
+  }
+})();
+</script>
 </body>
 </html>
